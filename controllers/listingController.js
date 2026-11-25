@@ -4,6 +4,7 @@ import { getOwnedListing } from "../utils/listingAccess.js";
 import { deleteCloudinaryFolder, destroyUploaded, uploadToCloudinary, validateFiles } from "../utils/imageHelpers.js";
 import { createListingSchema, resolvedSchema, reportSchema } from "../utils/schemas.js";
 import { db, listingsCol, FieldValue } from "../utils/db.js";
+import { notifyNewListing } from "../utils/mailer.js";
 
 const MAX_PENDING_PER_USER = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,7 +55,7 @@ export const createListing = async (req, res, next) => {
     }
 
     const lost = input.listingType === "lost";
-    await ref.create({
+    const listing = {
       userId: uid,
       listingType: input.listingType,
       title: input.title,
@@ -73,8 +74,12 @@ export const createListing = async (req, res, next) => {
       images: uploaded,
       status: "pending",
       views: 0,
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    };
+    await ref.create({ ...listing, createdAt: FieldValue.serverTimestamp() });
+
+    // Yöneticiye "yeni ilan" e-postası. Hata verse de ilan oluşturma başarılıdır (notifyNewListing fırlatmaz);
+    // Vercel'de yanıttan sonra işlem durabildiği için yanıt dönmeden beklenir.
+    await notifyNewListing({ id: ref.id, listing });
 
     res.status(201).json({ success: true, id: ref.id, images: uploaded });
   } catch (err) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { api, db, makeListing, imageForm, jpegBytes, cloudinaryCalls, closeServer } from "./helpers.js";
+import { api, db, makeListing, imageForm, jpegBytes, cloudinaryCalls, closeServer, sentMails, mailBehavior } from "./helpers.js";
 
 const valid = {
   title: "Sevimli kedi yuva arıyor",
@@ -35,6 +35,29 @@ test("ilan oluşturma: sunucu alanları belirler (userId, status, views, geohash
   assert.equal(images.length, 1);
   assert.equal(cloudinaryCalls.uploads[0], `Listings/alice/${id}`);
   assert.ok(d.createdAt);
+});
+
+test("ilan oluşturma: yöneticiye [Peticim] etiketli e-posta gider; e-posta hatası ilanı bozmaz", async () => {
+  sentMails.length = 0;
+  const ok = await create(fresh(), { ...valid, title: "Mail testi\nBCC: x@y.z" });
+  assert.equal(ok.status, 201);
+  assert.equal(sentMails.length, 1);
+  const mail = sentMails[0];
+  assert.match(mail.subject, /^\[Peticim\] Yeni ilan onay bekliyor: /);
+  assert.ok(!/[\r\n]/.test(mail.subject), "konu satırında satır sonu olmamalı");
+  assert.equal(mail.to, "bearzapps+peticim@gmail.com");
+  assert.match(mail.from, /^"Peticim" </);
+  assert.ok(mail.html.includes((await ok.json()).id));
+
+  mailBehavior.fail = true;
+  try {
+    const res = await create(fresh(), { ...valid });
+    assert.equal(res.status, 201);
+    const { id } = await res.json();
+    assert.ok((await db.doc(`Listings/${id}`).get()).exists);
+  } finally {
+    mailBehavior.fail = false;
+  }
 });
 
 test("ilan oluşturma: istemci status/views/userId/geohash/images gönderemez", async () => {

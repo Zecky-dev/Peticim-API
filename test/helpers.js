@@ -65,7 +65,23 @@ const httpGet = async (url, config) => {
 };
 const fakeAxios = { create: () => ({ get: httpGet }), get: httpGet };
 
+// Yeni ilan bildirim e-postası: gerçek SMTP'ye gidilmez, gönderilenler `sentMails`te toplanır.
+process.env.MAIL = "bot@example.com";
+process.env.MAIL_PASS = "test-pass";
+delete process.env.NOTIFY_EMAIL;
+export const sentMails = [];
+export const mailBehavior = { fail: false };
+const fakeNodemailer = {
+  createTransport: () => ({
+    sendMail: async (message) => {
+      if (mailBehavior.fail) throw new Error("smtp down");
+      sentMails.push(message);
+    },
+  }),
+};
+
 mock.module("../config/firebase.js", { defaultExport: fakeAdmin });
+mock.module("nodemailer", { defaultExport: fakeNodemailer });
 mock.module("../config/cloudinary.js", { defaultExport: fakeCloudinary });
 mock.module("axios", { defaultExport: fakeAxios });
 
