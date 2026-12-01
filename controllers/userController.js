@@ -1,6 +1,7 @@
 import admin from "../config/firebase.js";
 import { HttpError } from "../utils/functions.js";
-import { listingsCol, usersCol, FieldValue } from "../utils/db.js";
+import { db, listingsCol, usersCol, FieldValue } from "../utils/db.js";
+import { deleteCloudinaryFolder } from "../utils/imageHelpers.js";
 import { ensureProfileSchema, updateProfileSchema, fcmTokenSchema } from "../utils/schemas.js";
 
 /**
@@ -186,6 +187,65 @@ export const removeFavorite = async (req, res, next) => {
     if (!(await userRef.get()).exists) throw new HttpError(404, "Profil bulunamadı", "profile_missing");
     await userRef.update({ favorites: FieldValue.arrayRemove(req.params.listingId) });
     res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Hesap silme için oturumun yakın zamanda doğrulanmış olması gerekir (çalınmış/eski token ile silinemesin). */
+const RECENT_LOGIN_SECONDS = 5 * 60;
+
+/**
+ * Hesabı ve tüm verisini kalıcı olarak siler: ilanlar (görseller, görüntülenme kayıtları, ilana gelen raporlar),
+ * kullanıcının yazdığı raporlar, profil/rapor görselleri, profil dokümanı ve Firebase Auth hesabı.
+ * Tekrar çağrılabilir (yarım kalırsa kaldığı yerden biter). Yöneticiler bu uçtan silinemez.
+ */
+export const deleteAccount = async (req, res, next) => {
+  try {
+    const uid = req.uid;
+    const authTime = Number(req.token?.auth_time);
+    if (!authTime || Date.now() / 1000 - authTime > RECENT_LOGIN_SECONDS) {
+      throw new HttpError(401, "Güvenlik için lütfen kimliğinizi yeniden doğrulayın", "recent_login_required");
+    }
+
+    const userRef = usersCol().doc(uid);
+    const snap = await userRef.get();
+    if (snap.exists && snap.data()?.role === "admin") {
+      throw new HttpError(403, "Yönetici hesabı bu yoldan silinemez");
+    }
+
+    // 1) Kullanıcının ilanları
+    const listings = await listingsCol().where("userId", "==", uid).get();
+    for (const doc of listings.docs) {
+      await deleteCloudinaryFolder(`Listings/${uid}/${doc.id}`);
+      await db().recursiveDelete(db().collection("ListingReports").doc(doc.id));
+      await db().recursiveDelete(doc.ref);
+    }
+
+    // 2) Kullanıcının başkalarının ilanlarına yazdığı raporlar (collection group indeksi gerekir)
+    let reportsCleaned = true;
+    try {
+      const reports = await db().collectionGroup("reports").where("userId", "==", uid).get();
+      await Promise.all(reports.docs.map((d) => d.ref.delete()));
+    } catch (err) {
+      reportsCleaned = false;
+      console.warn("Kullanıcı raporları silinemedi (reports.userId collection group indeksi eksik olabilir):", err.message);
+    }
+
+    // 3) Cloudinary'de kalan kullanıcı klasörleri
+    await deleteCloudinaryFolder(`Listings/${uid}`);
+    await deleteCloudinaryFolder(`profile_images/${uid}`);
+    await deleteCloudinaryFolder(`report_images/${uid}`);
+
+    // 4) Profil ve kimlik (en son: önceki adımlar başarısız olursa kullanıcı tekrar deneyebilsin)
+    if (snap.exists) await userRef.delete();
+    try {
+      await admin.auth().deleteUser(uid);
+    } catch (err) {
+      if (err?.code !== "auth/user-not-found") throw err;
+    }
+
+    res.json({ success: true, reportsCleaned });
   } catch (err) {
     next(err);
   }

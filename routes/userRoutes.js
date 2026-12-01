@@ -9,6 +9,7 @@ import {
   clearFcmToken,
   addFavorite,
   removeFavorite,
+  deleteAccount,
 } from "../controllers/userController.js";
 
 const router = express.Router();
@@ -18,6 +19,7 @@ const validListingId = validateIdParam("listingId");
 
 router.post("/me", ensureProfile);
 router.patch("/me", updateProfile);
+router.delete("/me", deleteAccount);
 router.put("/me/fcm-token", setFcmToken);
 router.delete("/me/fcm-token", clearFcmToken);
 router.post("/me/favorites/:listingId", validListingId, addFavorite);

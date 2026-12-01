@@ -21,15 +21,17 @@ if (!realAdmin.apps.length) realAdmin.initializeApp({ projectId: "demo-peticim" 
 /** Sahte kimlik: "tok_<uid>" geçerli token'dır. Token içeriği (email, name, picture) `claims[uid]` ile verilir. */
 export const claims = {};
 export const authUpdates = [];
+export const deletedAuthUsers = [];
 const fakeAuth = {
   verifyIdToken: async (token) => {
     if (typeof token === "string" && token.startsWith("tok_")) {
       const uid = token.slice(4);
-      return { uid, ...(claims[uid] ?? {}) };
+      return { uid, auth_time: Math.floor(Date.now() / 1000), ...(claims[uid] ?? {}) };
     }
     throw Object.assign(new Error("bad token"), { code: "auth/argument-error" });
   },
   updateUser: async (uid, data) => void authUpdates.push({ uid, ...data }),
+  deleteUser: async (uid) => void deletedAuthUsers.push(uid),
 };
 const fakeAdmin = new Proxy(realAdmin, {
   get: (t, p) => (p === "auth" ? () => fakeAuth : t[p]),
