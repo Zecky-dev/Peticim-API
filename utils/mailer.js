@@ -92,6 +92,12 @@ export const notifyNewListing = async ({ id, listing }) => {
 
 const CATEGORY_LABELS = { bug: "Hata bildirimi", suggestion: "Öneri", other: "Diğer" };
 const PLATFORM_LABELS = { ios: "iOS", android: "Android" };
+// Rozet renkleri (uygulamadaki tür butonlarıyla aynı): hata kırmızı, öneri amber, diğer mavi.
+const CATEGORY_TONES = {
+  bug: { solid: "#dc2626", soft: "#fdecea" },
+  suggestion: { solid: "#b45309", soft: "#fff3e6" },
+  other: { solid: "#0984e3", soft: "#e6f2fd" },
+};
 
 /** Tarihi Türkiye saatiyle okunur biçimde yazar. */
 const formatTurkeyTime = (date) =>
@@ -130,21 +136,80 @@ export const sendFeedbackMail = async ({ uid, user, input, files = [], now = new
       input.message,
     ].join("\n");
 
-    const html = `
-      <div style="font-family:Arial,sans-serif;max-width:600px">
-        <h2 style="margin:0 0 12px">${APP_NAME}: yeni geri bildirim</h2>
-        <table style="border-collapse:collapse;width:100%">
-          ${rows
-            .map(
-              ([k, v]) =>
-                `<tr><td style="padding:5px 12px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:5px 0">${escapeHtml(v || "-")}</td></tr>`,
-            )
-            .join("")}
-        </table>
-        <h3 style="margin:18px 0 6px">Mesaj</h3>
-        <div style="white-space:pre-wrap;line-height:1.5;background:#f6f4fb;border-radius:12px;padding:12px 14px">${escapeHtml(input.message)}</div>
-        ${files.length ? `<p style="color:#6b7280;font-size:13px">${files.length} fotoğraf ekte.</p>` : ""}
-      </div>`;
+    const tone = CATEGORY_TONES[input.category] ?? CATEGORY_TONES.other;
+    const categoryLabel = CATEGORY_LABELS[input.category] ?? input.category;
+    const sentAt = formatTurkeyTime(now);
+
+    // E-posta istemcileri (Gmail, Outlook, Apple Mail) <style> ve modern CSS'i güvenilir desteklemediği için
+    // tablo tabanlı düzen ve satır içi (inline) stiller kullanılır.
+    const infoRows = rows
+      .filter(([k]) => !["Tür", "Gönderim zamanı", "Fotoğraf sayısı"].includes(k))
+      .map(
+        ([k, v], i) => `
+              <tr>
+                <td width="150" style="width:150px;padding:10px 16px;font-size:12px;letter-spacing:.3px;color:#6b7280;white-space:nowrap;vertical-align:top;${i ? "border-top:1px solid #eee9f7;" : ""}">${escapeHtml(k)}</td>
+                <td style="padding:10px 16px;font-size:14px;color:#1e0f3c;font-weight:600;vertical-align:top;${i ? "border-top:1px solid #eee9f7;" : ""}">${escapeHtml(v || "-")}</td>
+              </tr>`,
+      )
+      .join("");
+
+    const photoBlock = files.length
+      ? `
+          <tr><td style="padding:0 28px 8px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#6b7280;font-weight:700">Fotoğraflar (${files.length})</td></tr>
+          <tr><td style="padding:0 28px 22px">
+            ${files
+              .map(
+                (_, i) =>
+                  `<img src="cid:feedback-photo-${i + 1}" alt="Fotoğraf ${i + 1}" width="520" style="display:block;width:100%;max-width:520px;height:auto;border-radius:14px;margin:0 0 10px;border:1px solid #eee9f7">`,
+              )
+              .join("")}
+          </td></tr>`
+      : "";
+
+    const html = `<!doctype html>
+<html lang="tr">
+<body style="margin:0;padding:0;background:#f4f1fb">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(oneLine(input.message).slice(0, 110))}</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1fb;padding:24px 12px">
+    <tr><td align="center">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:20px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;box-shadow:0 6px 24px rgba(30,15,60,.08)">
+        <tr>
+          <td style="background:#7916da;background-image:linear-gradient(135deg,#7916da,#5b0fb0);padding:26px 28px">
+            <div style="font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#e9d8ff;font-weight:700">${APP_NAME}</div>
+            <div style="font-size:24px;line-height:30px;color:#ffffff;font-weight:800;margin-top:4px">Yeni geri bildirim</div>
+            <div style="font-size:13px;color:#e9d8ff;margin-top:6px">${escapeHtml(sentAt)}</div>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:22px 28px 6px">
+            <span style="display:inline-block;padding:6px 14px;border-radius:999px;background:${tone.soft};color:${tone.solid};font-size:13px;font-weight:700">${escapeHtml(categoryLabel)}</span>
+            <span style="display:inline-block;padding:6px 14px;border-radius:999px;background:#f3f4f6;color:#374151;font-size:13px;font-weight:600;margin-left:6px">${escapeHtml(`${platform} ${input.osVersion ?? ""}`.trim() || "-")}</span>
+          </td>
+        </tr>
+        <tr><td style="padding:14px 28px 8px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#6b7280;font-weight:700">Mesaj</td></tr>
+        <tr>
+          <td style="padding:0 28px 22px">
+            <div style="white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:23px;color:#1e0f3c;background:#faf7ff;border-left:4px solid ${tone.solid};border-radius:0 14px 14px 0;padding:16px 18px">${escapeHtml(input.message)}</div>
+          </td>
+        </tr>
+        ${photoBlock}
+        <tr><td style="padding:0 28px 8px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#6b7280;font-weight:700">Gönderen ve cihaz</td></tr>
+        <tr>
+          <td style="padding:0 28px 26px">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf7ff;border-radius:14px">${infoRows}
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:16px 28px;background:#faf7ff;border-top:1px solid #eee9f7;font-size:12px;line-height:18px;color:#6b7280">
+            Bu e-postayı <strong>Yanıtla</strong> diyerek yanıtlarsanız cevabınız doğrudan kullanıcıya gider.
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
 
     const label = [platform, input.osVersion, input.appVersion ? `v${input.appVersion}` : ""].filter(Boolean).join(" ");
     await transport.sendMail({
@@ -158,6 +223,8 @@ export const sendFeedbackMail = async ({ uid, user, input, files = [], now = new
         filename: `foto-${i + 1}.${(f.mimetype || "image/jpeg").split("/")[1] || "jpg"}`,
         content: f.buffer,
         contentType: f.mimetype,
+        // Gövdede önizleme için cid; yine de ek olarak indirilebilir.
+        cid: `feedback-photo-${i + 1}`,
       })),
     });
     return true;
