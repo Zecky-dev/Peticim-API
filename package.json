@@ -7,7 +7,7 @@
     "test": "echo \"Testler Firestore emülatörü gerektirir: npm run test:emu\" && exit 1",
     "start": "node app.js",
     "dev": "nodemon app.js",
-    "test:emu": "firebase emulators:exec --only firestore --project demo-peticim --config ../firebase.json \"node --experimental-test-module-mocks --test --test-concurrency=1 \\\"test/*.test.js\\\"\""
+    "test:emu": "firebase emulators:exec --only firestore --project demo-peticim --config firebase/firebase.json \"node --experimental-test-module-mocks --test --test-concurrency=1 \\\"test/*.test.js\\\"\""
   },
   "repository": {
     "type": "git",

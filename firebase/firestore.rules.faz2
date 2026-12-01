@@ -1,0 +1,121 @@
+rules_version = '2';
+
+// Peticim Firestore kuralları (Faz 2: yönetici yazmaları yalnızca sunucudan).
+// Admin SDK (Peticim-API, admin paneli sunucu rotaları) kuralları atlar; bu yüzden onay/red, yasaklama,
+// silme gibi yönetici yazmaları istemciye kapalıdır. Yönetici tarayıcıdan yalnızca OKUYABİLİR.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Rol sadece sunucu/admin tarafından değişebildiği için Users dokümanına güvenilir.
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/Users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/Users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Kullanıcının kendi dokümanında değiştiremeyeceği alanlar
+    function touchesProtectedUserFields() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['role', 'isBanned', 'banReason', 'bannedAt']);
+    }
+
+    // Görüntülenme sayacı: başkasının onaylı ilanında views tam 1 artabilir ve bu, aynı toplu yazmada
+    // 24 saatte bir kez yazılabilen viewers/{uid} işaretçisiyle birlikte olmalıdır.
+    function isViewIncrement(listingId) {
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views'])
+        && request.resource.data.views == resource.data.get('views', 0) + 1
+        && resource.data.userId != request.auth.uid
+        && resource.data.status == 'approved'
+        && getAfter(/databases/$(database)/documents/Listings/$(listingId)/viewers/$(request.auth.uid)).data.at == request.time;
+    }
+
+    // İlan sahibi, onaylı ilanını "tamamlandı" (sahiplendirildi/bulundu) yapabilir ve geri alabilir.
+    // Yalnızca durum ve tarih alanları değişebilir; başka hiçbir geçiş (ör. pending -> approved) yapılamaz.
+    function isOwnerResolve() {
+      return signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedAt', 'updatedAt'])
+        && ((resource.data.status == 'approved' && request.resource.data.status == 'resolved')
+          || (resource.data.status == 'resolved' && request.resource.data.status == 'approved'));
+    }
+
+    match /Users/{userId} {
+      // İlan sahibi profili için tekil okuma; toplu listeleme yalnızca admin.
+      allow get: if signedIn();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId)
+        && request.resource.data.role == 'user'
+        && request.resource.data.get('isBanned', false) == false
+        && !request.resource.data.keys().hasAny(['banReason', 'bannedAt']);
+
+      // Yönetici yasaklama/rol değişikliklerini sunucu rotası yapar; istemci yalnızca kendi profilini günceller.
+      allow update: if isOwner(userId) && !touchesProtectedUserFields();
+
+      allow delete: if false;
+    }
+
+    match /Listings/{listingId} {
+      allow read: if signedIn();
+
+      // Yeni ilan her zaman 'pending' başlar, sahibi kendisi olmalı.
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending';
+
+      // Durum değişikliği (onay/red) yalnızca sunucu rotasından (Admin SDK) yapılır.
+      // İstemci yalnızca görüntülenme sayacını artırabilir; sahibi ayrıca onaylı <-> tamamlandı geçişi yapabilir.
+      allow update: if isViewIncrement(listingId) || isOwnerResolve();
+
+      match /viewers/{viewerId} {
+        allow get: if isOwner(viewerId);
+        allow create: if isOwner(viewerId)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+        allow update: if isOwner(viewerId)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time
+          && resource.data.at < request.time - duration.value(24, 'h');
+        allow delete: if false;
+      }
+
+      // Sahibi kendi ilanını silebilir; yönetici silmesi sunucu rotasından yapılır.
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    match /ListingReports/{listingId} {
+      allow read: if isAdmin();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['createdAt']);
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdAt']);
+      allow delete: if false;
+
+      match /reports/{reportId} {
+        // Kullanıcı yalnızca kendi raporunun varlığını kontrol edebilir.
+        allow get: if isAdmin()
+          || (signedIn() && reportId.matches(request.auth.uid + '_.*'));
+        allow list: if isAdmin();
+
+        allow create: if signedIn()
+          && reportId == request.auth.uid + '_' + listingId
+          && request.resource.data.userId == request.auth.uid;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // Diğer her şey kapalı.
+  }
+}

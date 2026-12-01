@@ -1,0 +1,62 @@
+rules_version = '2';
+
+// Peticim Firestore kuralları, FİNAL: İSTEMCİ YAZMALARI KAPALI.
+//
+// Tüm yazmalar (profil, favori, ilan, rapor, görüntülenme, tamamlandı, silme, hesap silme) Peticim-API
+// üzerinden, Admin SDK ile yapılır; Admin SDK kuralları atlar. Mobil ve web istemcileri yalnızca OKUYABİLİR.
+//
+// UYGULAMA SIRASI (önemli): Bu dosya yalnızca API canlıdayken VE 1.1.0 (API'ye yazan sürüm) mağazalarda
+// yaygınlaştıktan, Remote Config `minimum_app_version` 1.1.0'a çekildikten SONRA dağıtılmalıdır. Aksi halde
+// 1.0.9 ve öncesi (doğrudan Firestore'a yazanlar) çalışmaz. Önceki kural: firestore.rules.faz2 (geri dönüş).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Rol yalnızca sunucu tarafından değişir; Users dokümanına güvenilir.
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/Users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/Users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /Users/{userId} {
+      // İlan sahibi profili için tekil okuma; toplu listeleme yalnızca admin.
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /Listings/{listingId} {
+      allow read: if signedIn();
+      allow write: if false;
+
+      match /viewers/{viewerId} {
+        // İstemci yalnızca kendi görüntüleme kaydına bakar (gereksiz sayma isteğini önlemek için).
+        allow get: if isOwner(viewerId);
+        allow list, write: if false;
+      }
+    }
+
+    match /ListingReports/{listingId} {
+      allow read: if isAdmin();
+      allow write: if false;
+
+      match /reports/{reportId} {
+        // Kullanıcı yalnızca kendi raporunun varlığını kontrol edebilir.
+        allow get: if isAdmin()
+          || (signedIn() && reportId.matches(request.auth.uid + '_.*'));
+        allow list: if isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // Diğer her şey kapalı.
+  }
+}
