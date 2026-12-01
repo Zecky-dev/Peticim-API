@@ -57,6 +57,12 @@ service cloud.firestore {
       }
     }
 
+    // Hayvan kategorileri (tür/cins): giriş yapan herkes okuyabilir; yazma yalnızca yönetim panelinden (Admin SDK).
+    match /AnimalCategories/{categoryId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // Diğer her şey kapalı.
   }
 }
