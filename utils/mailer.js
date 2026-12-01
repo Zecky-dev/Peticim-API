@@ -153,17 +153,18 @@ export const sendFeedbackMail = async ({ uid, user, input, files = [], now = new
       )
       .join("");
 
+    // Fotoğraflar en altta küçük önizleme olarak gösterilir (tam boyutları ekte).
     const photoBlock = files.length
       ? `
-          <tr><td style="padding:0 28px 8px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#6b7280;font-weight:700">Fotoğraflar (${files.length})</td></tr>
-          <tr><td style="padding:0 28px 22px">
-            ${files
-              .map(
-                (_, i) =>
-                  `<img src="cid:feedback-photo-${i + 1}" alt="Fotoğraf ${i + 1}" width="520" style="display:block;width:100%;max-width:520px;height:auto;border-radius:14px;margin:0 0 10px;border:1px solid #eee9f7">`,
-              )
-              .join("")}
-          </td></tr>`
+        <tr><td style="padding:0 28px 8px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#6b7280;font-weight:700">Fotoğraflar (${files.length})</td></tr>
+        <tr><td style="padding:0 28px 26px">
+          ${files
+            .map(
+              (_, i) =>
+                `<img src="cid:feedback-photo-${i + 1}" alt="Fotoğraf ${i + 1}" width="110" height="110" style="display:inline-block;width:110px;height:110px;object-fit:cover;border-radius:12px;margin:0 8px 8px 0;border:1px solid #eee9f7">`,
+            )
+            .join("")}
+        </td></tr>`
       : "";
 
     const html = `<!doctype html>
@@ -192,7 +193,6 @@ export const sendFeedbackMail = async ({ uid, user, input, files = [], now = new
             <div style="white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:23px;color:#1e0f3c;background:#faf7ff;border-left:4px solid ${tone.solid};border-radius:0 14px 14px 0;padding:16px 18px">${escapeHtml(input.message)}</div>
           </td>
         </tr>
-        ${photoBlock}
         <tr><td style="padding:0 28px 8px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#6b7280;font-weight:700">Gönderen ve cihaz</td></tr>
         <tr>
           <td style="padding:0 28px 26px">
@@ -200,6 +200,7 @@ export const sendFeedbackMail = async ({ uid, user, input, files = [], now = new
             </table>
           </td>
         </tr>
+        ${photoBlock}
         <tr>
           <td style="padding:16px 28px;background:#faf7ff;border-top:1px solid #eee9f7;font-size:12px;line-height:18px;color:#6b7280">
             Bu e-postayı <strong>Yanıtla</strong> diyerek yanıtlarsanız cevabınız doğrudan kullanıcıya gider.
