@@ -89,3 +89,80 @@ export const notifyNewListing = async ({ id, listing }) => {
     return false;
   }
 };
+
+const CATEGORY_LABELS = { bug: "Hata bildirimi", suggestion: "Öneri", other: "Diğer" };
+const PLATFORM_LABELS = { ios: "iOS", android: "Android" };
+
+/** Tarihi Türkiye saatiyle okunur biçimde yazar. */
+const formatTurkeyTime = (date) =>
+  new Intl.DateTimeFormat("tr-TR", { dateStyle: "long", timeStyle: "medium", timeZone: "Europe/Istanbul" }).format(date);
+
+/**
+ * Kullanıcının geri bildirimini yöneticiye e-postayla iletir: mesaj, fotoğraflar (ek), işletim sistemi ve sürümü,
+ * uygulama sürümü, cihaz modeli, gönderim zamanı ve kullanıcı bilgisi. "Yanıtla" doğrudan kullanıcıya gider (Reply-To).
+ * Gönderildiyse true, yapılandırma yoksa ya da gönderim başarısızsa false döner (çağıran kullanıcıya bildirir).
+ */
+export const sendFeedbackMail = async ({ uid, user, input, files = [], now = new Date() }) => {
+  const transport = getTransporter();
+  if (!transport) return false;
+
+  try {
+    const platform = PLATFORM_LABELS[input.platform] ?? input.platform ?? "-";
+    const rows = [
+      ["Tür", CATEGORY_LABELS[input.category] ?? input.category],
+      ["Gönderim zamanı", `${formatTurkeyTime(now)} (${now.toISOString()})`],
+      ["İşletim sistemi", `${platform} ${input.osVersion ?? ""}`.trim()],
+      ["Uygulama sürümü", [input.appVersion, input.buildNumber ? `(${input.buildNumber})` : ""].filter(Boolean).join(" ") || "-"],
+      ["Cihaz", input.deviceModel],
+      ["Dil", input.locale],
+      ["Kullanıcı", [user?.name, user?.surname].filter(Boolean).join(" ")],
+      ["E-posta", user?.email],
+      ["Kullanıcı no", uid],
+      ["Fotoğraf sayısı", String(files.length)],
+    ];
+
+    const text = [
+      `${APP_NAME}: yeni geri bildirim`,
+      "",
+      ...rows.map(([k, v]) => `${k}: ${v || "-"}`),
+      "",
+      "Mesaj:",
+      input.message,
+    ].join("\n");
+
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:600px">
+        <h2 style="margin:0 0 12px">${APP_NAME}: yeni geri bildirim</h2>
+        <table style="border-collapse:collapse;width:100%">
+          ${rows
+            .map(
+              ([k, v]) =>
+                `<tr><td style="padding:5px 12px 5px 0;color:#6b7280;vertical-align:top;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:5px 0">${escapeHtml(v || "-")}</td></tr>`,
+            )
+            .join("")}
+        </table>
+        <h3 style="margin:18px 0 6px">Mesaj</h3>
+        <div style="white-space:pre-wrap;line-height:1.5;background:#f6f4fb;border-radius:12px;padding:12px 14px">${escapeHtml(input.message)}</div>
+        ${files.length ? `<p style="color:#6b7280;font-size:13px">${files.length} fotoğraf ekte.</p>` : ""}
+      </div>`;
+
+    const label = [platform, input.osVersion, input.appVersion ? `v${input.appVersion}` : ""].filter(Boolean).join(" ");
+    await transport.sendMail({
+      from: `"${APP_NAME}" <${process.env.MAIL}>`,
+      to: process.env.FEEDBACK_EMAIL || process.env.NOTIFY_EMAIL || DEFAULT_RECIPIENT,
+      ...(user?.email ? { replyTo: oneLine(user.email) } : {}),
+      subject: `[${APP_NAME}] Geri bildirim (${label}): ${oneLine(input.message).slice(0, 60)}`,
+      text,
+      html,
+      attachments: files.map((f, i) => ({
+        filename: `foto-${i + 1}.${(f.mimetype || "image/jpeg").split("/")[1] || "jpg"}`,
+        content: f.buffer,
+        contentType: f.mimetype,
+      })),
+    });
+    return true;
+  } catch (err) {
+    console.error("Geri bildirim e-postası gönderilemedi:", err?.message);
+    return false;
+  }
+};

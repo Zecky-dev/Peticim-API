@@ -63,3 +63,11 @@ export const reportLimiter = make(
   "Çok fazla rapor gönderdiniz. Lütfen daha sonra tekrar deneyin.",
   byUserOrIp,
 );
+
+// Geri bildirim: e-posta gönderen, kötüye kullanıma açık uç
+export const feedbackLimiter = make(
+  60 * 60 * 1000,
+  5,
+  "Saatlik geri bildirim sınırına ulaştınız. Lütfen daha sonra tekrar deneyin.",
+  byUserOrIp,
+);

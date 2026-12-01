@@ -13,6 +13,7 @@ import imageRoutes from "./routes/imageRoutes.js";
 import locationRoutes from "./routes/locationRoutes.js";
 import listingRoutes from "./routes/listingRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
+import feedbackRoutes from "./routes/feedbackRoutes.js";
 import { ZodError } from "zod";
 import { globalLimiter } from "./middleware/rateLimit.js";
 import { HttpError } from "./utils/functions.js";
@@ -40,6 +41,7 @@ app.use("/api/image", imageRoutes);
 app.use("/api/location", locationRoutes);
 app.use("/api/listings", listingRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/feedback", feedbackRoutes);
 
 // 404
 app.use((req, res) => {

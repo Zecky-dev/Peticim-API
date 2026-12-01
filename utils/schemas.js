@@ -77,3 +77,21 @@ export const reportSchema = z
     imageUrl: z.string().url().max(500).nullish(),
   })
   .strict();
+
+export const MAX_FEEDBACK_IMAGES = 3;
+
+const meta = (max) => z.string().trim().max(max).optional();
+
+/** Geri bildirim: mesaj ve cihaz bilgisi. Cihaz bilgisi istemciden gelir (yalnızca bilgi amaçlı, e-postaya yazılır). */
+export const feedbackSchema = z
+  .object({
+    message: text(10, 2000),
+    category: z.enum(["bug", "suggestion", "other"]).default("other"),
+    platform: z.enum(["ios", "android"]).optional(),
+    osVersion: meta(40),
+    appVersion: meta(20),
+    buildNumber: meta(20),
+    deviceModel: meta(80),
+    locale: meta(20),
+  })
+  .strip();
